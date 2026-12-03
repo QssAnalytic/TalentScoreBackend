@@ -4,7 +4,7 @@ from django.urls import path, include
 from django.contrib import admin
 
 from users.api import user_views, certificate_views, cv_views, country_views
-from users.api import repot_views
+from users.api import repot_views, talent_v2_views
 
 
 urlpatterns = [
@@ -17,6 +17,8 @@ urlpatterns = [
     path('user/', user_views.user),
     path('user-accounts-files/', user_views.UserAccountFilesAPIView.as_view()),
     path('user-education-score/', repot_views.UserScoreAPIView.as_view()),
+    path('talent-score-v2/', talent_v2_views.TalentScoreV2APIView.as_view()),
+    path('cv-extract/', talent_v2_views.CvExtractAPIView.as_view()),
     path('upload-profile-photo/', user_views.UserProfilePhotoUploadAPIView.as_view()),
     
     path('get-summry-prompt/', cv_views.SummryPromptAPIView.as_view()),

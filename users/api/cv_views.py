@@ -23,6 +23,9 @@ class ResumeInfoAPIView(APIView):
     permission_classes = [IsAuthenticated]
     def get(self, request):
         user = request.user
+        latest = ReportModel.objects.filter(user=user).order_by('-id').values('general_questions').first()
+        if latest and isinstance(latest['general_questions'], dict) and latest['general_questions'].get('version') == 2:
+            return Response({'general_questions': latest['general_questions']})
         cv_info = ReportModel.objects.filter(user = user).values('secondary_education_questions', 'work_experience_questions', 'program_questions')
         remove_answer_weight_key = remove_answer_weight(dict(cv_info[0]))
         level_dict = {"value":None}

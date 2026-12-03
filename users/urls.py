@@ -10,6 +10,8 @@ from users.api import repot_views
 urlpatterns = [
     path('login/', user_views.loginView),
     path('register/', user_views.registerView),
+    path('google/', user_views.googleLoginView),
+    path('google/config/', user_views.googleConfigView),
     path('refresh-token/', user_views.CookieTokenRefreshView.as_view()),
     path('logout/', user_views.logoutView),
     path('user/', user_views.user),

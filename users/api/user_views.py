@@ -40,6 +40,81 @@ def get_user_tokens(user):
     return {"refresh_token": str(refresh), "access_token": str(refresh.access_token)}
 
 
+def auth_response(request, user):
+    """Issue JWT cookies + tokens for a signed-in user (shared by password and Google sign-in)."""
+    tokens = get_user_tokens(user)
+    res = Response()
+    res.set_cookie(
+        key=settings.SIMPLE_JWT["AUTH_COOKIE"],
+        value=tokens["access_token"],
+        expires=settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"],
+        httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
+        samesite='None',
+        secure=True
+    )
+    res.set_cookie(
+        key=settings.SIMPLE_JWT["AUTH_COOKIE_REFRESH"],
+        value=tokens["refresh_token"],
+        expires=settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"],
+        secure=settings.SIMPLE_JWT["AUTH_COOKIE_SECURE"],
+        httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
+        samesite=settings.SIMPLE_JWT["AUTH_COOKIE_SAMESITE"],
+    )
+    res.data = tokens
+    res["X-CSRFToken"] = csrf.get_token(request)
+    return res
+
+
+@rest_decorators.api_view(["GET"])
+@rest_decorators.permission_classes([])
+@rest_decorators.authentication_classes([])
+def googleConfigView(request):
+    """Public: tells the frontend which Google OAuth client ID to use (empty = Google sign-in off)."""
+    return Response({"client_id": env("GOOGLE_CLIENT_ID", default="")})
+
+
+@rest_decorators.api_view(["POST"])
+@rest_decorators.permission_classes([])
+@rest_decorators.authentication_classes([])
+def googleLoginView(request):
+    """Sign in or sign up with a Google ID token (credential from Google Identity Services)."""
+    from google.oauth2 import id_token as google_id_token
+    from google.auth.transport import requests as google_requests
+
+    client_id = env("GOOGLE_CLIENT_ID", default="")
+    if not client_id:
+        raise rest_exceptions.APIException("Google sign-in is not configured.")
+    credential = request.data.get("credential")
+    if not credential:
+        raise rest_exceptions.ValidationError({"credential": "This field is required."})
+    try:
+        info = google_id_token.verify_oauth2_token(credential, google_requests.Request(), client_id)
+    except ValueError:
+        raise rest_exceptions.AuthenticationFailed("Invalid Google token.")
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise rest_exceptions.AuthenticationFailed("Invalid Google token issuer.")
+    email = (info.get("email") or "").strip().lower()
+    if not email or not info.get("email_verified"):
+        raise rest_exceptions.AuthenticationFailed("Google account email is not verified.")
+
+    user = models.UserAccount.objects.filter(email__iexact=email).first()
+    created = False
+    if user is None:
+        user = models.UserAccount.objects.create_user(
+            email=email,
+            password=None,  # unusable password: this account signs in with Google
+            first_name=info.get("given_name") or (info.get("name") or "").split(" ")[0] or "",
+            last_name=info.get("family_name") or "",
+        )
+        created = True
+    if not user.is_active:
+        raise rest_exceptions.AuthenticationFailed("This account is disabled.")
+
+    res = auth_response(request, user)
+    res.data["created"] = created
+    return res
+
+
 @swagger_auto_schema(method="POST", request_body=user_serializers.LoginSerializer)
 @rest_decorators.api_view(["POST"])
 @rest_decorators.permission_classes([])
@@ -50,34 +125,7 @@ def loginView(request):
     password = serializer.validated_data["password"]
     user = authenticate(email=email, password=password)
     if user is not None:
-        tokens = get_user_tokens(user)
-        res = Response()
-        res.set_cookie(
-            key=settings.SIMPLE_JWT["AUTH_COOKIE"],
-            value=tokens["access_token"],
-            expires=settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"],
-            # secure=settings.SIMPLE_JWT["AUTH_COOKIE_SECURE"],
-            httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
-            # samesite=settings.SIMPLE_JWT["AUTH_COOKIE_SAMESITE"],
-            samesite='None', 
-            
-            secure=True
-        )
-
-        res.set_cookie(
-            key=settings.SIMPLE_JWT["AUTH_COOKIE_REFRESH"],
-            value=tokens["refresh_token"],
-            expires=settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"],
-            secure=settings.SIMPLE_JWT["AUTH_COOKIE_SECURE"],
-            httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
-            samesite=settings.SIMPLE_JWT["AUTH_COOKIE_SAMESITE"],
-        )
-
-        res.data = tokens
-
-        res["X-CSRFToken"] = csrf.get_token(request)
-        
-        return res
+        return auth_response(request, user)
     raise rest_exceptions.AuthenticationFailed("Username or Password is incorrect!")
 
 

@@ -76,3 +76,34 @@ class V2(TestCase):
         j = res['answers']['work']['jobs'][0]
         assert res['source'] == 'ai' and j['seniority'] == 'Mütəxəssis' and 'type' not in j and j['current'] is True
         assert res['answers']['education']['degrees'][0]['start'] == '2021-09'
+
+
+class CvStructured(TestCase):
+    """The reader must work without the language model (no or invalid API key)."""
+
+    def _read(self, name):
+        import os
+        path = os.path.join(os.path.dirname(__file__), 'test_data', name)
+        return read_cv('cv.txt', open(path, 'rb').read(), api_key='')
+
+    def test_english_cv(self):
+        r = self._read('cv_en.txt')
+        a = r['answers']
+        assert r['source'] == 'keywords' and 'Kapital Bank' in r['text']
+        deg = {d['level']: d for d in a['education']['degrees']}
+        assert deg['Magistratura']['university'] == 'ADA Universiteti' and deg['Magistratura']['major'] == 'Data Science'
+        assert deg['Bakalavr']['university'].startswith('Azərbaycan Dövlət İqtisad') and deg['Bakalavr']['start'] == '2012-09'
+        jobs = a['work']['jobs']
+        assert [j['company'] for j in jobs] == ['Kapital Bank', 'Azercell Telecom', 'PASHA Bank']
+        assert jobs[0]['current'] and jobs[0]['seniority'] == 'Departament rəhbəri' and jobs[2]['type'] == 'Təcrübə proqramı'
+        assert {c['name'] for c in a['certs']['items']} == {'PMP', 'Google Data Analytics'}
+        eng = [i for i in a['languages']['items'] if i['lang'] == 'İngilis dili'][0]
+        assert eng == {'lang': 'İngilis dili', 'level': 'C1', 'cert': 'IELTS', 'certScore': '7.0–7.5'}
+        assert {s['sport'] for s in a['sport']['items']} == {'Futbol', 'Şahmat'}
+
+    def test_azerbaijani_cv(self):
+        a = self._read('cv_az.txt')['answers']
+        assert a['education']['degrees'][0]['university'] == 'Bakı Dövlət Universiteti (BDU)'
+        assert a['work']['jobs'][0]['company'] == 'Bakcell' and a['work']['jobs'][0]['current']
+        assert {i['lang'] for i in a['languages']['items']} == {'İngilis dili', 'Rus dili'}
+        assert [c['name'] for c in a['certs']['items']] == ['HubSpot Inbound Marketing']  # 'Google Ads' as a skill is not a certificate
